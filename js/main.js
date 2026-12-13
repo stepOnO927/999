@@ -1,9 +1,15 @@
 'use strict';
 // ===== 输入 + 主循环 =====
 const Input = {
-  keys: {}, mx: W / 2, my: H / 2, dashPressed: false, touchMode: false,
+  keys: {}, mx: W / 2, my: H / 2, dashPressed: false, syncPressed: false, touchMode: false,
   stick: { active: false, id: null, ox: 0, oy: 0, dx: 0, dy: 0 },
 };
+
+function clearInput() {
+  Input.keys = {}; Input.dashPressed = Input.syncPressed = false;
+  Object.assign(Input.stick, { active: false, id: null, dx: 0, dy: 0 });
+  const stick = document.getElementById('stick'); if (stick) stick.style.display = 'none';
+}
 
 function toLogical(cx, cy) {
   const r = canvas.getBoundingClientRect();
@@ -11,10 +17,12 @@ function toLogical(cx, cy) {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (e.repeat) { if (['Space'].includes(e.code)) e.preventDefault(); return; }
+  if (G?.state !== 'play' && e.target.matches?.('input,button,select') && !['Escape','KeyR'].includes(e.code) && !/^Digit[1-4]$/.test(e.code)) return;
   Input.keys[e.code] = true;
+  if (e.repeat) { if (G?.state === 'play' && ['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault(); return; }
   Sound.init();
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  if (G?.state === 'play' && ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  if (G?.state === 'play' && e.code === 'KeyQ') Input.syncPressed = true;
   if (G && G.state === 'play' && (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight')) Input.dashPressed = true;
   if (e.code === 'Escape' || e.code === 'KeyP') {
     if (G && G.state === 'play') UI.pause();
@@ -27,9 +35,11 @@ window.addEventListener('keydown', (e) => {
   }
 });
 window.addEventListener('keyup', (e) => { Input.keys[e.code] = false; });
-window.addEventListener('blur', () => { Input.keys = {}; if (G && G.state === 'play') UI.pause(); });
+window.addEventListener('blur', () => { clearInput(); if (G && G.state === 'play') UI.pause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { clearInput(); if (G?.state === 'play') UI.pause(); } });
 
-window.addEventListener('mousemove', (e) => {
+window.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch') return;
   const [x, y] = toLogical(e.clientX, e.clientY);
   Input.mx = x; Input.my = y;
   if (Input.touchMode && e.movementX) Input.touchMode = false;
@@ -71,7 +81,7 @@ function onTouchMove(e) {
       knobEl.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
     }
   }
-  if (G && G.state === 'play') e.preventDefault();
+  if (G && G.state === 'play' && Input.stick.active) e.preventDefault();
 }
 function onTouchEnd(e) {
   for (const t of e.changedTouches) {
@@ -94,7 +104,7 @@ function frame(now) {
   if (G && G.state === 'play') {
     acc += dt;
     let n = 0;
-    while (acc >= DT && n++ < 5) {
+    while (acc >= DT && n++ < 6) {
       step();
       acc -= DT;
       if (G.state !== 'play') { acc = 0; break; }
@@ -105,6 +115,7 @@ function frame(now) {
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (G) renderGame(); else renderAttract(dt);
+  updateGameControls();
   requestAnimationFrame(frame);
 }
 
@@ -116,5 +127,16 @@ bindUI();
 UI.menu();
 requestAnimationFrame(frame);
 
+function updateGameControls() {
+  const active = G?.state === 'play';
+  document.getElementById('game-controls').hidden = !active;
+  const b = document.getElementById('btn-sync');
+  const ready = active && G.sync >= 100;
+  b.disabled = !ready;
+  const label = ready ? '同步爆发 Q' : `同步 ${Math.floor(G?.sync || 0)}%`;
+  if (b.textContent !== label) b.textContent = label;
+}
+
 // 调试/自动化测试钩子
 window.__echo = { get G() { return G; }, step, newRun, chooseUpgrade, Save };
+

@@ -1,0 +1,47 @@
+<!doctype html><html><head><meta charset="utf-8"><title>ECHO//LOOP browser smoke</title></head><body>
+<iframe id="gameframe" src="../index.html" style="width:1000px;height:620px;border:0"></iframe>
+<pre id="result">PENDING</pre>
+<script>
+const result = document.getElementById('result');
+document.getElementById('gameframe').addEventListener('load', () => {
+  const frame = document.getElementById('gameframe'), w = frame.contentWindow, d = frame.contentDocument;
+  let tests = 0;
+  const check = (condition, label) => { if (!condition) throw Error(label); tests++; };
+  const active = id => d.getElementById(id).classList.contains('active');
+  const click = s => d.querySelector(s).click();
+  try {
+    const h = w.__echo;
+    check(h && active('scr-menu'), 'menu and game load');
+    // Use a dedicated storage key even if this page is served on the production origin.
+    h.Save.key='echoloop_browser_test_only'; h.Save.data=h.Save.defaults();
+    click('[data-act=play]'); check(active('scr-help'), 'first-run help');
+    click('[data-act=help-ok]'); check(active('scr-select'), 'core selection');
+    click('[data-act=start]'); check(h.G?.state==='play', 'run starts');
+    h.G.plan=[];
+    for(let i=0;i<900;i++)h.step();
+    check(active('scr-upgrade') && h.G.choices.length===3, 'upgrade renders after real loop');
+    check(d.querySelectorAll('.card').length===3,'three buttons');
+    click('[data-pick="0"]'); check(h.G.state==='play' && h.G.loop===2,'upgrade applies');
+    click('[data-act=pause-game]'); check(active('scr-pause'),'touch/desktop pause');
+    click('[data-act=settings-pause]'); check(active('scr-settings'),'settings opens in run');
+    const fx=d.getElementById('set-fx');fx.checked=true;fx.dispatchEvent(new w.Event('change'));
+    check(d.body.classList.contains('reduced-fx'),'reduced effects setting');
+    click('[data-act=settings-back]'); click('[data-act=resume]');check(h.G.state==='play','resume');
+    h.G.sync=100;d.getElementById('btn-sync').disabled=false;click('[data-act=sync-game]');h.step();check(h.G.surges===1,'sync button triggers gameplay');
+    click('[data-act=pause-game]');click('[data-act=quit]');check(active('scr-end'),'end screen');
+    click('#scr-end [data-act=menu]');click('[data-act=archive]');check(d.querySelectorAll('.archive-entry').length===1,'run history visible');
+    click('#scr-archive [data-act=back]');click('[data-act=daily]');check(h.G.daily && h.G.stats.maxHp===6 && h.G.freeRerolls===0,'daily fixed configuration');
+    // Narrow layout exercises real browser CSS; the scrollable screen must contain all upgrade buttons.
+    frame.style.width='375px';frame.style.height='667px';
+    h.G.plan=[];h.G.player.inv=100;while(h.G.loopFrame<899)h.step();h.step();
+    setTimeout(()=>{
+      try {
+        check(active('scr-upgrade'),'mobile upgrade screen');
+        const cards=[...d.querySelectorAll('.card')];
+        check(cards.every(c=>c.getBoundingClientRect().width<=375), 'mobile cards fit viewport');
+        result.textContent='PASS '+tests+' browser assertions';document.title='PASS';
+      }catch(e){result.textContent='FAIL '+e.stack;document.title='FAIL';}
+    },100);
+  } catch(e) {result.textContent='FAIL '+e.stack;document.title='FAIL';}
+});
+</script></body></html>

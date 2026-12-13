@@ -11,7 +11,7 @@ function baseStats() {
   return {
     dmg: 1, fireRate: 5, bspeed: 580, range: 0.85, multishot: 1, spread: 0.14, bsize: 4,
     pierce: 0, bounce: 0, crit: 0.05, critMult: 2,
-    maxHp: 6, speed: 240, magnet: 85,
+    maxHp: 6, speed: 245, magnet: 105, syncRate: 1, echoGuard: 0,
     resRadius: 90, resBonus: 0.2, echoSlots: 3, echoDmg: 0.7,
     dashCd: 1.5, orbitals: 0, leech: 0, chain: 0, volatile: 0, homing: 0,
     mines: 0, stasis: 0, paradox: 0, chrono: 0, mirror: 0,
@@ -29,7 +29,8 @@ const UPGRADES = [
   { id: 'spd', name: '推进器', icon: '➤', r: 0, max: 4, desc: '移动速度 +10%', apply: s => { s.speed *= 1.1; } },
   { id: 'mag', name: '引力磁场', icon: '◎', r: 0, max: 4, desc: '碎片拾取范围 +50%', apply: s => { s.magnet *= 1.5; } },
   { id: 'res', name: '共振透镜', icon: '⌬', r: 0, max: 4, desc: '共振半径 +30%，每层共振加成 +8%', apply: s => { s.resRadius *= 1.3; s.resBonus += 0.08; } },
-  { id: 'patch', name: '紧急修补', icon: '✚', r: 0, max: 99, desc: '立即回复 2 点生命', apply: () => healPlayer(2), cond: () => G.player.hp < G.stats.maxHp },
+  { id: 'sync', name: '同步电容', icon: '⟐', r: 0, max: 3, desc: '靠近回声时同步能量积累速度 +35%', apply: s => { s.syncRate *= 1.35; } },
+  { id: 'patch', name: '紧急修补', icon: '✚', r: 0, max: Infinity, desc: '立即回复 2 点生命', apply: () => healPlayer(2), cond: () => G.player.hp < G.stats.maxHp },
   // ---- 稀有 ----
   { id: 'multi', name: '分裂弹', icon: '⋔', r: 1, max: 5, desc: '每次射击 +1 发子弹（单发伤害 -8%）', apply: s => { s.multishot += 1; s.dmg *= 0.92; } },
   { id: 'pierce', name: '相位穿透', icon: '⇥', r: 1, max: 4, desc: '子弹额外穿透 1 个敌人', apply: s => { s.pierce += 1; } },
@@ -48,8 +49,9 @@ const UPGRADES = [
   { id: 'stasis', name: '时滞力场', icon: '❄', r: 2, max: 3, desc: '你周围的敌人和敌方子弹减速', apply: s => { s.stasis += 1; } },
   { id: 'paradox', name: '悖论冲击', icon: '⊗', r: 2, max: 3, desc: '穿过自己的回声时释放冲击波，清除敌弹', apply: s => { s.paradox += 1; } },
   // ---- 传说 ----
+  { id: 'guardian', name: '回声护盾', icon: '⛨', r: 2, max: 2, desc: '抹除者或吞噬者必须额外接触回声 0.5 秒，争取救援时间', apply: s => { s.echoGuard += 0.5; } },
   { id: 'infinite', name: '无限回响', icon: '∞', r: 3, max: 1, desc: '回声上限 +2，回声伤害 +30%', apply: s => { s.echoSlots += 2; s.echoDmg += 0.3; } },
-  { id: 'chrono', name: '时停', icon: '⧗', r: 3, max: 2, desc: '冲刺时冻结所有敌人和敌弹 0.8 秒', apply: s => { s.chrono += 1; } },
+  { id: 'chrono', name: '时停', icon: '⧗', r: 3, max: 2, desc: n => `冲刺时冻结所有敌人和敌弹 ${((n + 1) * 0.8).toFixed(1)} 秒`, apply: s => { s.chrono += 1; } },
   { id: 'mirror', name: '镜像回声', icon: '⇋', r: 3, max: 1, desc: '每次循环额外生成一个左右镜像的回声', apply: s => { s.mirror = 1; } },
   { id: 'overload', name: '临界超载', icon: '⚡', r: 3, max: 1, desc: '伤害 +50%，射速 +30%，最大生命 -2', apply: s => { s.dmg *= 1.5; s.fireRate *= 1.3; s.maxHp -= 2; G.player.hp = Math.min(G.player.hp, s.maxHp); }, cond: () => G.stats.maxHp > 3 },
 ];
@@ -65,7 +67,7 @@ const CORES = [
 ];
 
 const ENTROPY_DESC = [
-  '标准难度。',
+  '标准难度。每 4 轮结束时，若生命不超过 2 点，额外回复 1 点。',
   '敌人生命 +18%，速度 +5%，数量 +12%。结算碎片 +25%。',
   '再提升，并开始出现精英敌人。结算碎片 +50%。',
   '更多精英，敌人更快。结算碎片 +75%。',
@@ -86,10 +88,10 @@ const ENEMY = {
 };
 
 const BOSSES = [
-  { id: 'metronome', name: '节拍者', sub: '它按节拍倾泻弹幕', hp: 380, r: 40, color: '#ff4fa3' },
-  { id: 'mirror', name: '镜像', sub: '它永远站在你的对面', hp: 520, r: 28, color: '#4df3ff' },
-  { id: 'devourer', name: '吞噬者', sub: '它以你的回声为食', hp: 980, r: 42, color: '#b7ff4d' },
-  { id: 'clock', name: '终末钟', sub: '时间的指针会切开一切', hp: 1650, r: 48, color: '#ffcc4d' },
+  { id: 'metronome', name: '节拍者', sub: '它按节拍倾泻弹幕', hp: 300, r: 40, color: '#ff4fa3' },
+  { id: 'mirror', name: '镜像', sub: '它永远站在你的对面', hp: 430, r: 28, color: '#4df3ff' },
+  { id: 'devourer', name: '吞噬者', sub: '它以你的回声为食', hp: 750, r: 42, color: '#b7ff4d' },
+  { id: 'clock', name: '终末钟', sub: '时间的指针会切开一切', hp: 1200, r: 48, color: '#ffcc4d' },
 ];
 
 const LAB = [
@@ -99,3 +101,4 @@ const LAB = [
   { id: 'slot', name: '回声扩容', icon: '◫', desc: '开局回声上限 +1', costs: [650] },
   { id: 'choice', name: '多重未来', icon: '⧉', desc: '升级时可选卡牌 +1（四选一）', costs: [900] },
 ];
+

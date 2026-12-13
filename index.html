@@ -2,17 +2,16 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>回响循环 ECHO//LOOP</title>
 <meta name="description" content="每 15 秒，过去的你会回来并肩作战。一款时间循环霓虹射击 Roguelite。">
 <meta name="theme-color" content="#05060d">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body class="in-menu">
-<canvas id="game"></canvas>
+<canvas id="game" aria-label="回响循环战斗场地"></canvas>
 <div id="stick"><div id="knob"></div></div>
+<div id="game-controls" hidden><button id="btn-sync" data-act="sync-game" disabled>同步 0%</button><button data-act="pause-game" aria-label="暂停">Ⅱ</button></div>
 
 <div id="ui">
   <!-- 主菜单 -->
@@ -26,12 +25,21 @@
       <button class="btn primary" data-act="play">开始循环</button>
       <button class="btn" data-act="daily">每日挑战 <small id="daily-best"></small></button>
       <button class="btn" data-act="lab">时间实验室</button>
+      <button class="btn" data-act="archive">循环档案</button>
       <div class="row">
         <button class="btn half" data-act="help">玩法说明</button>
         <button class="btn half" data-act="settings">设置</button>
       </div>
     </div>
     <div id="menu-stats" class="menu-stats"></div>
+  </section>
+
+  <section id="scr-archive" class="screen">
+    <div class="panel"><div class="panel-head"><h2>循环档案</h2><span class="muted">最近 15 次结算</span></div>
+      <div class="archive-label"><span>核心</span><span>模式</span><span>进度</span><span>分数</span></div>
+      <div id="archive-list"></div>
+      <div class="row end"><button class="btn" data-act="back">返回</button></div>
+    </div>
   </section>
 
   <!-- 核心选择 -->
@@ -69,12 +77,14 @@
         <div><b>⟳ 回声</b>每次循环结束，你这 15 秒的移动和射击轨迹会变成一个<em>回声</em>。下一轮开始时，所有回声都会从头重演自己的行动，帮你开火。</div>
         <div><b>⌬ 共振</b>靠近回声会产生<em>共振</em>：你和它的射速与伤害都会提升，最多叠 3 层。规划好路线，让未来的自己和过去的自己相遇。</div>
         <div><b>◫ 槽位</b>回声数量有上限，满了最老的会消散。<em>抹除者</em>（白色 ✕）专门猎杀回声——优先击杀它们。</div>
-        <div><b>✦ 强化</b>每次循环结束选一项强化，它同时作用于你和所有回声。每 5 次循环出现一个首领，第 20 次循环迎战终末钟。</div>
+        <div><b>✦ 强化</b>每次循环结束选一项强化，它同时作用于你和所有回声。首领每 5 轮依序登场，即使战斗拖延也不会跳过；击败全部四位才能通关。</div>
+        <div><b>⟐ 同步爆发</b>靠近回声积累同步能量，充满后按 Q 或点击同步按钮。释放清除敌弹的冲击波，并让你和回声获得 3 秒的伤害与射速加成。</div>
+        <div><b>◇ 每日挑战</b>每日固定种子、脉冲核心、熵 1，禁用永久强化。记录保存在本机，不受普通模式成长影响。</div>
       </div>
       <div class="keys">
         <span><kbd>WASD</kbd> 移动</span><span><kbd>鼠标</kbd> 瞄准（自动射击）</span><span><kbd>空格</kbd>/<kbd>右键</kbd> 冲刺（无敌）</span><span><kbd>Esc</kbd> 暂停</span><span>触屏：左侧摇杆，右侧点按冲刺</span>
       </div>
-      <p class="muted">提示：虚线是回声接下来 1 秒的路线；循环最后 2 秒，场上会标出每个回声的起点。</p>
+      <p class="muted">提示：默认自动瞄准，可在设置中改为鼠标瞄准。虚线是回声接下来 1 秒的路线；循环最后 2 秒，场上会标出每个回声的起点。</p>
       <div class="row end"><button class="btn primary" data-act="help-ok">明白了</button></div>
     </div>
   </section>
@@ -87,6 +97,7 @@
       <label class="set">音乐<input id="set-mus" type="range" min="0" max="1" step="0.05"></label>
       <label class="set">屏幕震动<input id="set-shake" type="range" min="0" max="1.5" step="0.1"></label>
       <label class="set check"><input id="set-auto" type="checkbox"> 自动瞄准最近的敌人（键鼠也可用）</label>
+      <label class="set check"><input id="set-fx" type="checkbox"> 减弱特效（闪光、震动与动画）</label>
       <div class="row end">
         <button id="btn-reset" class="btn danger" data-act="reset">清除存档</button>
         <button class="btn" data-act="settings-back">返回</button>
@@ -145,3 +156,4 @@
 <script src="js/main.js"></script>
 </body>
 </html>
+

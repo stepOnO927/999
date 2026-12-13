@@ -113,7 +113,7 @@ function renderGame() {
   if (!bgCache) buildBg();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(bgCache, 0, 0);
-  const sh = G.shake;
+  const sh = Save.data.settings.reducedFx ? 0 : G.shake;
   const sx = sh ? vr(-sh, sh) : 0, sy = sh ? vr(-sh, sh) : 0;
   ctx.setTransform(VIEW.scale, 0, 0, VIEW.scale, sx * VIEW.scale, sy * VIEW.scale);
   const p = G.player, s = G.stats;
@@ -230,7 +230,13 @@ function renderGame() {
   }
 
   // 敌人
-  for (const e of G.enemies) drawEnemy(e);
+  for (const e of G.enemies) if (!e.dead) {
+    drawEnemy(e);
+    if (e.eraseHold > 0) {
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 10, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(e.eraseHold / ((e.boss ? 0.32 : 0.22) + G.stats.echoGuard), 0, 1)); ctx.stroke();
+    }
+  }
 
   // 回声
   for (const e of G.echoes) {
@@ -247,7 +253,7 @@ function renderGame() {
   // 玩家
   if (G.state !== 'over') {
     for (const t of p.trail) { ctx.fillStyle = hexA(G.core.color, t.life * 1.6); ship(t.x, t.y, t.a, 10); ctx.fill(); }
-    const blink = p.inv > 0 && p.dashT <= 0 && Math.floor(G.time * 20) % 2 === 0;
+    const blink = !Save.data.settings.reducedFx && p.inv > 0 && p.dashT <= 0 && Math.floor(G.time * 10) % 2 === 0;
     if (!blink) {
       ctx.globalCompositeOperation = 'lighter';
       glow(p.x, p.y, 34 + p.res * 6, G.core.color, 0.8);
@@ -256,6 +262,7 @@ function renderGame() {
       ctx.strokeStyle = G.core.color; ctx.lineWidth = 2;
       ship(p.x, p.y, p.aim, 11); ctx.fill(); ctx.stroke();
     }
+    if (G.surge > 0) { ctx.strokeStyle = '#7dffe0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(p.x,p.y,25,-Math.PI/2,-Math.PI/2 + TAU*G.surge/3); ctx.stroke(); }
     // 冲刺就绪环
     if (p.dashCd > 0) {
       ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2;
@@ -286,7 +293,7 @@ function renderGame() {
     }
   }
   // 粒子
-  for (const q of G.particles) {
+  for (const q of (Save.data.settings.reducedFx ? G.particles.slice(0, 90) : G.particles)) {
     const a = q.life / q.max;
     ctx.strokeStyle = hexA(q.color, a); ctx.lineWidth = q.size;
     ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.vx * 0.03, q.y - q.vy * 0.03); ctx.stroke();
@@ -437,7 +444,7 @@ function drawHUD() {
   ctx.textBaseline = 'middle';
   // 生命
   for (let i = 0; i < s.maxHp; i++) {
-    const x = 34 + i * 24, y = 26;
+    const x = 34 + i * Math.min(24, 228 / s.maxHp), y = 26;
     const full = i < p.hp;
     if (full) { ctx.globalCompositeOperation = 'lighter'; glow(x, y, 16, '#ff4f7b', 0.5); ctx.globalCompositeOperation = 'source-over'; }
     ctx.fillStyle = full ? '#ff5f86' : 'rgba(255,95,134,0.12)';
@@ -461,7 +468,7 @@ function drawHUD() {
   ctx.fillText(loopLabel, W / 2, 14);
   ctx.fillStyle = 'rgba(77,243,255,0.1)'; ctx.fillRect(tx, ty - 5, tw, 10);
   const late = k > 0.85;
-  ctx.fillStyle = late ? (Math.floor(G.time * 8) % 2 ? '#ffffff' : '#4df3ff') : '#4df3ff';
+  ctx.fillStyle = late ? '#ffd27d' : '#4df3ff';
   ctx.fillRect(tx, ty - 5, tw * k, 10);
   ctx.fillStyle = 'rgba(0,0,0,0.5)';
   for (let i = 1; i < LOOP_SEC; i++) ctx.fillRect(tx + tw * i / LOOP_SEC - 0.5, ty - 5, 1, 10);
@@ -482,8 +489,13 @@ function drawHUD() {
   if (p.res > 0) {
     ctx.textAlign = 'left'; ctx.font = `700 13px ${F}`;
     ctx.fillStyle = ECHO_COLORS[p.res];
-    ctx.fillText(`共振 ×${p.res}  +${Math.round(p.res * s.resBonus * 100)}%`, 230, 26);
+    ctx.fillText(`共振 ×${p.res}  +${Math.round(p.res * s.resBonus * 100)}%`, 250, 46);
   }
+  ctx.textAlign = 'right'; ctx.font = `600 11px ${F}`; ctx.fillStyle = '#a8c7dc';
+  ctx.fillText(G.endless ? `首领 ${G.bossKills}` : `首领 ${G.bossKills}/4`, 1000, 15);
+  ctx.fillStyle = 'rgba(125,255,224,.12)'; ctx.fillRect(914, 29, 86, 6);
+  ctx.fillStyle = '#7dffe0'; ctx.fillRect(914,29,86 * (G.surge > 0 ? G.surge / 3 : G.sync / 100),6);
+  ctx.fillText(G.surge > 0 ? '同步爆发' : G.sync >= 100 ? 'Q · 同步就绪' : `同步 ${Math.floor(G.sync)}%`, 1000, 49);
   // 右侧：碎片 / 分数
   ctx.textAlign = 'right';
   ctx.font = `700 16px ${F}`; ctx.fillStyle = '#7dffe0';
@@ -528,8 +540,8 @@ function drawHUD() {
     ctx.globalAlpha = 1;
   }
   // 受伤 / 闪光 / 低血
-  if (G.hurtFlash > 0) { ctx.fillStyle = `rgba(255,40,80,${G.hurtFlash * 0.6})`; ctx.fillRect(0, 0, W, H); }
-  if (G.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${G.flash * 0.6})`; ctx.fillRect(0, 0, W, H); }
+  if (!Save.data.settings.reducedFx && G.hurtFlash > 0) { ctx.fillStyle = `rgba(255,40,80,${G.hurtFlash * 0.6})`; ctx.fillRect(0, 0, W, H); }
+  if (!Save.data.settings.reducedFx && G.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${G.flash * 0.6})`; ctx.fillRect(0, 0, W, H); }
   if (p.hp === 1 && G.state === 'play') {
     const v = 0.18 + 0.1 * Math.sin(G.time * 6);
     const gr = ctx.createRadialGradient(W / 2, H / 2, 300, W / 2, H / 2, 760);
@@ -537,3 +549,4 @@ function drawHUD() {
     ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
   }
 }
+

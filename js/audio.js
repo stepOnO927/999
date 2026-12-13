@@ -9,10 +9,10 @@ const Sound = (() => {
   let intensity = 0; // 0 菜单 ~ 1 激战
 
   function init() {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    if (ctx) { if (ctx.state === 'suspended') ctx.resume().catch(() => {}); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    ctx = new AC();
+    try { ctx = new AC(); } catch { return; }
     comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 6;
     master = ctx.createGain(); master.gain.value = 0.9;
@@ -92,6 +92,9 @@ const Sound = (() => {
   const prog = [0, -4, 3, -2]; // Am F C G（相对 A）
   const arpPat = [0, 7, 12, 15, 12, 7, 3, 7];
   function schedule() {
+    if (!ctx || ctx.state !== 'running') return;
+    // Background tabs throttle timers. Never replay a backlog of old notes.
+    if (nextTime < ctx.currentTime - STEP) { step += Math.floor((ctx.currentTime - nextTime) / STEP); nextTime = ctx.currentTime + 0.025; }
     while (nextTime < ctx.currentTime + 0.12) {
       const s = step % 16, bar = Math.floor(step / 16) % 4;
       const root = 55 * Math.pow(2, prog[bar] / 12);
@@ -125,3 +128,4 @@ const Sound = (() => {
 
   return { init, sfx, startMusic, stopMusic, setIntensity, setVolumes, syncStep, get ready() { return !!ctx; } };
 })();
+

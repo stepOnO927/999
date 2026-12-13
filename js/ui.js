@@ -6,17 +6,28 @@ const Save = {
   defaults() {
     return {
       shards: 0, unlocked: ['pulse'], lab: {}, bestLoop: 0, bestScore: 0, wins: 0, runs: 0,
-      maxEntropy: 0, daily: {}, seenHelp: false, lastCore: 'pulse', lastEntropy: 0,
-      settings: { sfx: 0.7, mus: 0.5, shake: 1, autoAim: false },
+      maxEntropy: 0, daily: {}, dailyV2: {}, history: [], seenHelp: false, lastCore: 'pulse', lastEntropy: 0,
+      settings: { sfx: 0.7, mus: 0.5, shake: 1, autoAim: true, reducedFx: false },
     };
   },
   load() {
     let d = null;
     try { d = JSON.parse(localStorage.getItem(this.key)); } catch (e) { d = null; }
     const def = this.defaults();
-    this.data = Object.assign(def, d || {});
-    this.data.lab = Object.assign({}, this.data.lab);
-    this.data.settings = Object.assign(def.settings, (d && d.settings) || {});
+    d = d && typeof d === 'object' && !Array.isArray(d) ? d : {};
+    const int = (value, max = Number.MAX_SAFE_INTEGER) => Number.isFinite(value) ? clamp(Math.floor(value), 0, max) : 0;
+    const scores = obj => Object.fromEntries(Object.entries(obj && typeof obj === 'object' ? obj : {}).filter(([k,v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && Number.isFinite(v) && v >= 0).slice(-400));
+    this.data = { ...def, ...d };
+    for (const k of ['shards','bestLoop','bestScore','wins','runs']) this.data[k] = int(d[k]);
+    this.data.maxEntropy = int(d.maxEntropy, 5); this.data.lastEntropy = int(d.lastEntropy, this.data.maxEntropy);
+    this.data.unlocked = CORES.filter(c => c.id === 'pulse' || (Array.isArray(d.unlocked) && d.unlocked.includes(c.id))).map(c => c.id);
+    this.data.lastCore = this.data.unlocked.includes(d.lastCore) ? d.lastCore : 'pulse';
+    this.data.lab = Object.fromEntries(LAB.map(l => [l.id, int(d.lab?.[l.id], l.costs.length)]));
+    this.data.daily = scores(d.daily); this.data.dailyV2 = scores(d.dailyV2);
+    this.data.history = Array.isArray(d.history) ? d.history.filter(h => h && CORES.some(c => c.id === h.core) && Number.isFinite(h.score) && Number.isFinite(h.loop)).slice(0, 15) : [];
+    this.data.settings = { ...def.settings };
+    for (const [k,max] of [['sfx',1],['mus',1],['shake',1.5]]) if (Number.isFinite(d.settings?.[k])) this.data.settings[k] = clamp(d.settings[k], 0, max);
+    for (const k of ['autoAim','reducedFx']) if (typeof d.settings?.[k] === 'boolean') this.data.settings[k] = d.settings[k];
   },
   save() { try { localStorage.setItem(this.key, JSON.stringify(this.data)); } catch (e) { /* 隐私模式 */ } },
 };
@@ -27,7 +38,9 @@ const UI = {
   current: null,
   sel: { core: 'pulse', entropy: 0 },
   show(id) {
+    if (typeof clearInput === 'function' && id) clearInput();
     document.querySelectorAll('.screen').forEach(el => el.classList.toggle('active', el.id === id));
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     this.current = id;
     document.body.classList.toggle('in-menu', !!id && !['scr-upgrade', 'scr-pause'].includes(id));
   },
@@ -38,9 +51,9 @@ const UI = {
     G = null;
     const d = Save.data;
     $('#menu-stats').innerHTML =
-      `<span>◆ ${d.shards}</span><span>最远循环 ${d.bestLoop || '—'}</span><span>通关 ${d.wins}</span><span>最高熵 ${d.maxEntropy}</span>`;
+      `<span>◆ ${d.shards}</span><span>最远循环 ${d.bestLoop || '—'}</span><span>最高分 ${d.bestScore.toLocaleString()}</span><span>通关 ${d.wins}</span><span>最高熵 ${d.maxEntropy}</span>`;
     const today = todayStr();
-    $('#daily-best').textContent = d.daily[today] ? `今日最佳 ${d.daily[today].toLocaleString()}` : '今日尚未挑战';
+    $('#daily-best').textContent = d.dailyV2[today] ? `今日最佳 ${d.dailyV2[today].toLocaleString()} · 固定配置` : '固定种子 · 无永久强化';
     this.show('scr-menu');
     Sound.setIntensity(0);
   },
@@ -96,27 +109,36 @@ const UI = {
     }).join('');
   },
 
+  archive() {
+    $('#archive-list').innerHTML = Save.data.history.length ? Save.data.history.map(h => {
+      const c = CORES.find(c => c.id === h.core);
+      return `<div class="archive-entry"><span style="color:${c.color}">${c.name}</span><span>${h.daily ? '每日' : `熵 ${clamp(Number(h.entropy)||0,0,5)}`} · ${h.win ? '通关' : '终止'}${h.endless ? ' / 无尽' : ''}</span><b>LOOP ${Math.max(1, Math.floor(h.loop))}</b><b>${Math.max(0, Math.floor(h.score)).toLocaleString()}</b></div>`;
+    }).join('') : '<p class="muted">还没有完成的循环，开始游戏后这里将保存最近战绩。</p>';
+    this.show('scr-archive');
+  },
+
   // ---------- 升级 ----------
   showUpgrade() {
     const s = G.stats;
     $('#up-title').textContent = `LOOP ${G.loop - 1} 完成`;
-    $('#up-sub').textContent = `新的回声已生成（${G.echoes.length}/${s.echoSlots}）。选择一项强化——它将同时作用于你和所有回声。`;
+    $('#up-sub').textContent = `回声已生成（${G.echoes.length}/${s.echoSlots}） · 当前生命 ${G.player.hp}/${s.maxHp}${G.bossReward ? ' · 首领奖励：至少一张史诗或传说卡' : ''}`;
     $('#up-cards').innerHTML = G.choices.map((u, i) => {
       const st = G.upgrades[u.id] || 0;
       const R = RARITY[u.r];
-      return `<div class="card" data-pick="${i}" style="--rc:${R.color}">
+      return `<button type="button" class="card" data-pick="${i}" style="--rc:${R.color}">
         <div class="card-key">${i + 1}</div>
         <div class="card-rarity">${R.name}</div>
         <div class="card-icon">${u.icon}</div>
         <div class="card-name">${u.name}</div>
         <div class="card-desc">${upgDesc(u, st)}</div>
         <div class="card-lv">${u.max < 99 ? `Lv ${st} → ${st + 1} / ${u.max}` : ''}</div>
-      </div>`;
+      </button>`;
     }).join('');
     const free = G.freeRerolls > 0;
     const rb = $('#btn-reroll');
     rb.textContent = free ? `重掷（免费 ×${G.freeRerolls}）[R]` : `重掷 ◆ ${G.rerollCost} [R]`;
     rb.classList.toggle('dim', !free && G.shards < G.rerollCost);
+    rb.disabled = !free && G.shards < G.rerollCost;
     $('#up-shards').textContent = `◆ ${G.shards}`;
     $('#up-build').innerHTML = buildIcons();
     this.show('scr-upgrade');
@@ -139,23 +161,28 @@ const UI = {
   // ---------- 结算 ----------
   showEnd(win) {
     const d = Save.data;
-    const reward = runReward();
-    const reached = win ? FINAL_LOOP : G.loop;
+    const totalReward = runReward();
+    const reward = Math.max(0, totalReward - G.rewardPaid);
+    const reached = G.loop;
     const notes = [];
-    if (!G.rewarded) {
-      G.rewarded = true;
+    if (reward > 0 || !G.runCounted || (win && !G.victoryCounted) || (G.endless && !G.endlessSettled)) {
+      G.rewardPaid += reward;
       d.shards += reward;
-      d.runs++;
+      if (!G.runCounted) { d.runs++; G.runCounted = true; }
       if (reached > d.bestLoop) { d.bestLoop = reached; notes.push('新的最远循环！'); }
       if (G.score > d.bestScore) { d.bestScore = Math.floor(G.score); notes.push('新的最高分！'); }
-      if (win && !G.endless) {
+      if (win && !G.endless && !G.victoryCounted) {
+        G.victoryCounted = true;
         d.wins++;
-        if (G.entropy >= d.maxEntropy && d.maxEntropy < 5) { d.maxEntropy = G.entropy + 1; notes.push(`解锁 熵 ${d.maxEntropy}！`); }
+        if (!G.daily && G.entropy === d.maxEntropy && d.maxEntropy < 5) { d.maxEntropy = G.entropy + 1; notes.push(`解锁 熵 ${d.maxEntropy}！`); }
       }
       if (G.daily) {
-        const t = todayStr();
-        if (!d.daily[t] || G.score > d.daily[t]) { d.daily[t] = Math.floor(G.score); notes.push('刷新今日挑战纪录！'); }
+        const t = G.dailyDate;
+        if (!d.dailyV2[t] || G.score > d.dailyV2[t]) { d.dailyV2[t] = Math.floor(G.score); notes.push('刷新今日挑战纪录！'); }
       }
+      if (G.endless) G.endlessSettled = true;
+      d.history.unshift({ core: G.core.id, entropy: G.entropy, daily: G.daily, endless: G.endless, win: win || G.victoryCounted, loop: G.loop, score: Math.floor(G.score) });
+      d.history = d.history.slice(0,15);
       Save.save();
     }
     $('#end-title').textContent = win ? '时间闭环已完成' : '循环终止';
@@ -168,7 +195,7 @@ const UI = {
       <div><b>${G.bossKills}</b><span>首领</span></div>
       <div><b>${G.echoesMade}</b><span>回声生成</span></div>
       <div><b>${G.echoesLost}</b><span>回声被抹除</span></div>`;
-    $('#end-reward').innerHTML = `获得时间碎片 <b>◆ ${reward}</b>` + (notes.length ? `<div class="notes">${notes.join(' · ')}</div>` : '');
+    $('#end-reward').innerHTML = `本次结算 <b>◆ ${reward}</b> · 本局累计 ${G.rewardPaid}` + (notes.length ? `<div class="notes">${notes.join(' · ')}</div>` : '');
     $('#end-build').innerHTML = buildIcons();
     $('#btn-endless').style.display = win && !G.endless ? '' : 'none';
     this.show('scr-end');
@@ -179,6 +206,7 @@ const UI = {
     const s = Save.data.settings;
     $('#set-sfx').value = s.sfx; $('#set-mus').value = s.mus; $('#set-shake').value = s.shake;
     $('#set-auto').checked = !!s.autoAim;
+    $('#set-fx').checked = !!s.reducedFx;
     this.show('scr-settings');
   },
 };
@@ -240,8 +268,11 @@ function bindUI() {
       case 'start':
         d.lastCore = UI.sel.core; d.lastEntropy = UI.sel.entropy; Save.save();
         startRun({ core: UI.sel.core, entropy: UI.sel.entropy }); break;
-      case 'daily':
-        startRun({ core: 'pulse', entropy: 1, daily: true, seed: hashStr('echoloop-' + todayStr()) }); break;
+      case 'daily': {
+        const date = todayStr();
+        startRun({ core: 'pulse', entropy: 1, daily: true, dailyDate: date, seed: hashStr('echoloop-v2-' + date) }); break;
+      }
+      case 'archive': UI.archive(); break;
       case 'lab': UI.lab(); Sound.sfx.select(); break;
       case 'help': UI.helpNext = 'menu'; UI.show('scr-help'); Sound.sfx.select(); break;
       case 'help-ok': Save.data.seenHelp = true; Save.save(); UI.helpNext === 'select' ? UI.select() : UI.menu(); break;
@@ -252,11 +283,13 @@ function bindUI() {
       case 'resume': UI.resume(); break;
       case 'quit': if (G && G.state !== 'over' && G.state !== 'win') { G.state = 'over'; UI.showEnd(false); } else UI.menu(); break;
       case 'reroll': reroll(); break;
-      case 'again': startRun(G ? { core: G.opts.core, entropy: G.opts.entropy, daily: G.opts.daily, seed: G.opts.daily ? G.opts.seed : undefined } : { core: 'pulse' }); break;
+      case 'again': startRun(G ? { core: G.opts.core, entropy: G.opts.entropy, daily: G.opts.daily, dailyDate: G.dailyDate, seed: G.opts.daily ? G.seed : undefined } : { core: 'pulse' }); break;
       case 'menu': UI.menu(); break;
-      case 'endless': G.endless = true; G.state = 'play'; G.winTimer = -1; UI.hideAll(); G.banner = { text: '无尽循环', sub: '时间不再有尽头', t: 2.5, color: '#ff7ad9', big: true }; break;
+      case 'endless': if (G?.state === 'win' && !G.endless) { G.endless = true; G.state = 'play'; G.winTimer = -1; G.player.inv = 1; UI.hideAll(); G.banner = { text: '无尽循环', sub: '时间不再有尽头', t: 2.5, color: '#ff7ad9', big: true }; } break;
+      case 'pause-game': UI.pause(); break;
+      case 'sync-game': if (G?.state === 'play') Input.syncPressed = true; break;
       case 'reset':
-        if (confirmReset()) { localStorage.removeItem(Save.key); Save.load(); applySettings(); UI.menu(); }
+        if (confirmReset()) { try { localStorage.removeItem(Save.key); } catch {} Save.data = Save.defaults(); applySettings(); UI.menu(); }
         break;
     }
   });
@@ -266,6 +299,7 @@ function bindUI() {
     Save.data.settings[k] = +e.target.value; applySettings(); Save.save();
   }));
   $('#set-auto').addEventListener('change', e => { Save.data.settings.autoAim = e.target.checked; Save.save(); });
+  $('#set-fx').addEventListener('change', e => { Save.data.settings.reducedFx = e.target.checked; applySettings(); Save.save(); });
 }
 let resetArmed = 0;
 function confirmReset() {
@@ -278,4 +312,6 @@ function confirmReset() {
 function applySettings() {
   const s = Save.data.settings;
   Sound.setVolumes(s.sfx, s.mus);
+  document.body.classList.toggle('reduced-fx', !!s.reducedFx);
 }
+
