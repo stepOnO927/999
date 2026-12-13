@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>回响循环 ECHO//LOOP</title>
+<meta name="description" content="每 15 秒，过去的你会回来并肩作战。一款时间循环霓虹射击 Roguelite。">
+<meta name="theme-color" content="#05060d">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="in-menu">
+<canvas id="game"></canvas>
+<div id="stick"><div id="knob"></div></div>
+
+<div id="ui">
+  <!-- 主菜单 -->
+  <section id="scr-menu" class="screen">
+    <div class="logo">
+      <div class="logo-cn" data-text="回响循环">回响循环</div>
+      <div class="logo-en">ECHO<span>//</span>LOOP</div>
+      <div class="tagline">每 15 秒，过去的你会回来并肩作战。</div>
+    </div>
+    <div class="menu-btns">
+      <button class="btn primary" data-act="play">开始循环</button>
+      <button class="btn" data-act="daily">每日挑战 <small id="daily-best"></small></button>
+      <button class="btn" data-act="lab">时间实验室</button>
+      <div class="row">
+        <button class="btn half" data-act="help">玩法说明</button>
+        <button class="btn half" data-act="settings">设置</button>
+      </div>
+    </div>
+    <div id="menu-stats" class="menu-stats"></div>
+  </section>
+
+  <!-- 核心选择 -->
+  <section id="scr-select" class="screen">
+    <div class="panel wide">
+      <div class="panel-head"><h2>选择核心</h2><span id="sel-shards" class="shards"></span></div>
+      <div id="core-list" class="core-list"></div>
+      <div class="ent-wrap">
+        <div class="ent-label">熵 · 难度</div>
+        <div id="ent-list" class="ent-list"></div>
+        <div id="ent-desc" class="ent-desc"></div>
+      </div>
+      <div class="row end">
+        <button class="btn" data-act="back">返回</button>
+        <button class="btn primary" data-act="start">进入循环 ▶</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 时间实验室 -->
+  <section id="scr-lab" class="screen">
+    <div class="panel">
+      <div class="panel-head"><h2>时间实验室</h2><span id="lab-shards" class="shards"></span></div>
+      <p class="muted">每局结算时，未花掉的碎片、到达的循环数与击破的首领会转化为永久的时间碎片。</p>
+      <div id="lab-list" class="lab-list"></div>
+      <div class="row end"><button class="btn" data-act="back">返回</button></div>
+    </div>
+  </section>
+
+  <!-- 玩法说明 -->
+  <section id="scr-help" class="screen">
+    <div class="panel help">
+      <h2>你被困在一个 15 秒的时间循环里</h2>
+      <div class="help-grid">
+        <div><b>⟳ 回声</b>每次循环结束，你这 15 秒的移动和射击轨迹会变成一个<em>回声</em>。下一轮开始时，所有回声都会从头重演自己的行动，帮你开火。</div>
+        <div><b>⌬ 共振</b>靠近回声会产生<em>共振</em>：你和它的射速与伤害都会提升，最多叠 3 层。规划好路线，让未来的自己和过去的自己相遇。</div>
+        <div><b>◫ 槽位</b>回声数量有上限，满了最老的会消散。<em>抹除者</em>（白色 ✕）专门猎杀回声——优先击杀它们。</div>
+        <div><b>✦ 强化</b>每次循环结束选一项强化，它同时作用于你和所有回声。每 5 次循环出现一个首领，第 20 次循环迎战终末钟。</div>
+      </div>
+      <div class="keys">
+        <span><kbd>WASD</kbd> 移动</span><span><kbd>鼠标</kbd> 瞄准（自动射击）</span><span><kbd>空格</kbd>/<kbd>右键</kbd> 冲刺（无敌）</span><span><kbd>Esc</kbd> 暂停</span><span>触屏：左侧摇杆，右侧点按冲刺</span>
+      </div>
+      <p class="muted">提示：虚线是回声接下来 1 秒的路线；循环最后 2 秒，场上会标出每个回声的起点。</p>
+      <div class="row end"><button class="btn primary" data-act="help-ok">明白了</button></div>
+    </div>
+  </section>
+
+  <!-- 设置 -->
+  <section id="scr-settings" class="screen">
+    <div class="panel">
+      <h2>设置</h2>
+      <label class="set">音效<input id="set-sfx" type="range" min="0" max="1" step="0.05"></label>
+      <label class="set">音乐<input id="set-mus" type="range" min="0" max="1" step="0.05"></label>
+      <label class="set">屏幕震动<input id="set-shake" type="range" min="0" max="1.5" step="0.1"></label>
+      <label class="set check"><input id="set-auto" type="checkbox"> 自动瞄准最近的敌人（键鼠也可用）</label>
+      <div class="row end">
+        <button id="btn-reset" class="btn danger" data-act="reset">清除存档</button>
+        <button class="btn" data-act="settings-back">返回</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 升级 -->
+  <section id="scr-upgrade" class="screen overlay">
+    <div class="up-head"><h2 id="up-title"></h2><p id="up-sub"></p></div>
+    <div id="up-cards" class="cards"></div>
+    <div class="up-foot">
+      <span id="up-shards" class="shards"></span>
+      <button id="btn-reroll" class="btn small" data-act="reroll"></button>
+    </div>
+    <div id="up-build" class="build"></div>
+  </section>
+
+  <!-- 暂停 -->
+  <section id="scr-pause" class="screen overlay">
+    <div class="panel">
+      <h2>已暂停</h2>
+      <div id="pause-stats" class="stat-grid"></div>
+      <div id="pause-build" class="build"></div>
+      <div class="row end">
+        <button class="btn danger" data-act="quit">放弃本局</button>
+        <button class="btn" data-act="settings-pause">设置</button>
+        <button class="btn primary" data-act="resume">继续 [Esc]</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 结算 -->
+  <section id="scr-end" class="screen overlay">
+    <div class="panel">
+      <h2 id="end-title"></h2>
+      <p id="end-sub" class="muted"></p>
+      <div id="end-stats" class="end-stats"></div>
+      <div id="end-reward" class="end-reward"></div>
+      <div id="end-build" class="build"></div>
+      <div class="row end">
+        <button class="btn" data-act="menu">主菜单</button>
+        <button id="btn-endless" class="btn" data-act="endless">继续无尽模式</button>
+        <button class="btn primary" data-act="again">再来一局</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script src="js/util.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/data.js"></script>
+<script src="js/game.js"></script>
+<script src="js/render.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
