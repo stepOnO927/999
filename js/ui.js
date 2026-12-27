@@ -29,7 +29,28 @@ const Save = {
     for (const [k,max] of [['sfx',1],['mus',1],['shake',1.5]]) if (Number.isFinite(d.settings?.[k])) this.data.settings[k] = clamp(d.settings[k], 0, max);
     for (const k of ['autoAim','reducedFx']) if (typeof d.settings?.[k] === 'boolean') this.data.settings[k] = d.settings[k];
   },
-  save() { try { localStorage.setItem(this.key, JSON.stringify(this.data)); } catch (e) { /* 隐私模式 */ } },
+  warn() {
+    if (document.getElementById('save-warning')) return;
+    const note = document.createElement('div');
+    note.id = 'save-warning';
+    note.setAttribute('role', 'alert');
+    note.style.cssText = 'position:fixed;bottom:8px;left:50%;transform:translateX(-50%);z-index:9999;padding:6px 12px;background:#351b29;color:#fff;pointer-events:none;font-size:14px';
+    note.textContent = '无法写入存档，关闭页面可能丢失进度。请检查浏览器存储权限和空间。';
+    document.body.appendChild(note);
+  },
+  save() {
+    try { localStorage.setItem(this.key, JSON.stringify(this.data)); }
+    catch { this.warn(); return false; }
+    document.getElementById('save-warning')?.remove();
+    return true;
+  },
+  reset() {
+    try { localStorage.removeItem(this.key); }
+    catch { this.warn(); return false; }
+    this.data = this.defaults();
+    document.getElementById('save-warning')?.remove();
+    return true;
+  },
 };
 
 // ===== 界面 =====
@@ -289,7 +310,7 @@ function bindUI() {
       case 'pause-game': UI.pause(); break;
       case 'sync-game': if (G?.state === 'play') Input.syncPressed = true; break;
       case 'reset':
-        if (confirmReset()) { try { localStorage.removeItem(Save.key); } catch {} Save.data = Save.defaults(); applySettings(); UI.menu(); }
+        if (confirmReset() && Save.reset()) { applySettings(); UI.menu(); }
         break;
     }
   });
